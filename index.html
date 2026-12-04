@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Hand Gesture Animation</title>
+  <style>
+    body { margin: 0; overflow: hidden; background: #111; }
+    video { display: none; } /* Hide raw webcam feed */
+    canvas { display: block; width: 100vw; height: 100vh; transform: scaleX(-1); } /* Mirror view */
+  </style>
+</head>
+<body>
+  <video id="webcam" autoplay playsinline></video>
+  <canvas id="canvas"></canvas>
+
+  <script type="module">
+    import { HandLandmarker, FilesetResolver } from "https://jsdelivr.net";
+
+    const video = document.getElementById("webcam");
+    const canvas = document.getElementById("canvas");
+    const ctx = canvas.getContext("2d");
+    let handLandmarker;
+    let particles = [];
+
+    // 1. Initialize MediaPipe Hand Landmarker
+    async function setupHandTracking() {
+      const vision = await FilesetResolver.forVisionTasks(
+        "https://jsdelivr.net"
+      );
+      handLandmarker = await HandLandmarker.createFromOptions(vision, {
+        baseOptions: {
+          modelAssetPath: "https://googleapis.com",
+          delegate: "GPU"
+        },
+        runningMode: "VIDEO",
+        numHands: 2
+      });
+      startWebcam();
+    }
+
+    // 2. Start Webcam
+    async function startWebcam() {
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.addEventListener("loadeddata", predictWebcam);
+    }
+
+    // 3. Animation & Detection Loop
+    async function predictWebcam() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+
+      // Fade background slightly for trail effect
+      ctx.fillStyle = "rgba(17, 17, 17, 0.2)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const results = handLandmarker.detectForVideo(video, performance.now());
+
+      if (results.landmarks) {
+        for (const landmarks of results.landmarks) {
+          // Landmark 8 is the tip of the index finger
+          const indexTip = landmarks[8];
+          const x = indexTip.x * canvas.width;
+          const y = indexTip.y * canvas.height;
+
+          // Spawn particles at fingertip
+          for (let i = 0; i < 3; i++) {
+            particles.push({
+              x, y,
+              vx: (Math.random() - 0.5) * 4,
+              vy: (Math.random() - 0.5) * 4,
+              size: Math.random() * 8 + 2,
+              color: `hsl(${Math.random() * 360}, 100%, 60%)`
+            });
+          }
+        }
+      }
+
+      // Update and draw particles
+      particles.forEach((p, index) => {
+        p.x += p.vx;
+        p.y += p.vy;
+        p.size *= 0.95;
+        ctx.fillStyle = p.color;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fill();
+        if (p.size < 0.5) particles.splice(index, 1);
+      });
+
+      requestAnimationFrame(predictWebcam);
+    }
+
+    setupHandTracking();
+  </script>
+</body>
+</html>
